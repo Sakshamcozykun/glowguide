@@ -1,0 +1,101 @@
+[
+  {
+    "id": "oily-acne-skincare",
+    "description": "Oily, acne-prone skin with a mid-range budget",
+    "input": {
+      "skinType": "oily",
+      "concern": "acne",
+      "category": "skincare",
+      "budget": "500-1000",
+      "query": "oil controlling serum for acne prone skin",
+      "urls": []
+    },
+    "expectedIds": [
+      "minimalist-niacinamide-10",
+      "minimalist-salicylic-acid-2",
+      "plum-green-tea-moisturizer"
+    ]
+  },
+  {
+    "id": "dry-dullness-serum",
+    "description": "Dry, dull skin looking for hydration",
+    "input": {
+      "skinType": "dry",
+      "concern": "dryness",
+      "category": "skincare",
+      "budget": "any",
+      "query": "hydrating serum for dry dehydrated skin",
+      "urls": []
+    },
+    "expectedIds": ["minimalist-hyaluronic-acid", "mamaearth-aqua-glow-serum"]
+  },
+  {
+    "id": "pigmentation-sunscreen",
+    "description": "Daily sunscreen for pigmentation",
+    "input": {
+      "skinType": "any",
+      "concern": "pigmentation",
+      "category": "skincare",
+      "budget": "any",
+      "query": "lightweight sunscreen for dark spots and pigmentation",
+      "urls": []
+    },
+    "expectedIds": ["minimalist-spf-50", "mamaearth-vitamin-c-sunscreen"]
+  },
+  {
+    "id": "hairfall-care",
+    "description": "Hair fall routine",
+    "input": {
+      "skinType": "any",
+      "concern": "hairfall",
+      "category": "haircare",
+      "budget": "any",
+      "query": "hair fall and weak roots",
+      "urls": []
+    },
+    "expectedIds": ["mamaearth-onion-hair-oil", "mamaearth-onion-shampoo"]
+  },
+  {
+    "id": "frizz-haircare",
+    "description": "Frizzy, dry hair",
+    "input": {
+      "skinType": "any",
+      "concern": "frizz",
+      "category": "haircare",
+      "budget": "any",
+      "query": "serum for frizzy dry hair",
+      "urls": []
+    },
+    "expectedIds": [
+      "plum-argan-hair-serum",
+      "nykaa-argan-hair-serum",
+      "plum-coconut-hair-mask"
+    ]
+  },
+  {
+    "id": "matte-lipstick",
+    "description": "Long-wear matte lipstick",
+    "input": {
+      "skinType": "any",
+      "concern": "any",
+      "category": "makeup",
+      "budget": "any",
+      "query": "long lasting matte lipstick",
+      "urls": []
+    },
+    "expectedIds": ["nykaa-so-matte-lipstick", "sugar-matte-crayon"]
+  },
+  {
+    "id": "budget-constrained",
+    "description": "Hydrating serum under ₹500",
+    "input": {
+      "skinType": "any",
+      "concern": "dryness",
+      "category": "skincare",
+      "budget": "under-500",
+      "query": "affordable hydrating face serum",
+      "urls": []
+    },
+    "expectedIds": ["mamaearth-aqua-glow-serum"]
+  }
+]

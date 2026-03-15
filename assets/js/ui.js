@@ -61,13 +61,24 @@
     } else {
       grid.innerHTML = products
         .map(
-          (product) => `
+          (product, index) => `
             <article class="product-card">
-              <span class="product-icon" aria-hidden="true">${escapeHtml(product.icon)}</span>
+              <div class="product-card-top">
+                <span class="product-icon" aria-hidden="true">${escapeHtml(product.icon)}</span>
+                <span class="rank-badge">#${index + 1}</span>
+              </div>
               <p class="product-brand">${escapeHtml(product.brand)}</p>
               <h3 class="product-name">${escapeHtml(product.name)}</h3>
               <p class="product-price">${escapeHtml(product.price)}</p>
-              <p class="product-description">${escapeHtml(product.description)}</p>
+              <p class="product-description">${escapeHtml(product.why || product.description)}</p>
+              <p class="product-highlights">${escapeHtml(product.highlights)}</p>
+              ${
+                (product.retrievalSignals || []).length
+                  ? `<div class="signal-row">${product.retrievalSignals
+                      .map((signal) => `<span class="signal">${escapeHtml(signal)}</span>`)
+                      .join("")}</div>`
+                  : ""
+              }
               ${
                 api.isHttpUrl(product.link)
                   ? `<a class="product-link" href="${escapeHtml(product.link)}" target="_blank" rel="noopener noreferrer">View product</a>`
@@ -84,6 +95,66 @@
     byId("resultsEmpty").hidden = true;
   }
 
+  function renderMeta(meta) {
+    const node = byId("resultMeta");
+    if (!meta) {
+      node.hidden = true;
+      node.innerHTML = "";
+      return;
+    }
+
+    node.innerHTML = [
+      `<span class="meta-badge">Prompt ${escapeHtml(meta.promptVersion || "—")}</span>`,
+      `<span class="meta-badge">${Number(meta.candidateCount) || 0} retrieved</span>`,
+      `<span class="meta-badge">${Number(meta.attempts) || 1} ${meta.attempts === 1 ? "attempt" : "attempts"}</span>`,
+      `<span class="meta-badge">${Number(meta.latencyMs) || 0} ms</span>`,
+      `<span class="meta-badge">trace ${escapeHtml(meta.traceId || "—")}</span>`,
+    ].join("");
+    node.hidden = false;
+  }
+
+  function renderTraces(records) {
+    const node = byId("traceList");
+
+    if (!records.length) {
+      node.innerHTML = '<p class="empty-trace">No runs recorded in this browser yet.</p>';
+      return;
+    }
+
+    node.innerHTML = records
+      .map((record) => {
+        const status = record.status === "ok" ? "ok" : "error";
+        const spans = Array.isArray(record.spans) ? record.spans : [];
+        const selected = Array.isArray(record.selectedIds) ? record.selectedIds : [];
+
+        return `
+          <details class="trace-item">
+            <summary>
+              <span class="trace-status trace-status--${status}">${escapeHtml(record.status)}</span>
+              <code>${escapeHtml(record.traceId)}</code>
+              <span>${Number(record.durationMs) || 0} ms</span>
+              <span>${escapeHtml(record.promptVersion || "—")}</span>
+            </summary>
+            <div class="trace-body">
+              <p>${Number(record.candidateCount) || 0} candidates · ${Number(record.attempts) || 1} attempt(s) · ${selected.length} selected</p>
+              <p>IDs: ${selected.length ? selected.map(escapeHtml).join(", ") : "none"}</p>
+              ${record.errorType ? `<p>Error: ${escapeHtml(record.errorType)}</p>` : ""}
+              <ol class="trace-spans">
+                ${spans
+                  .map(
+                    (span) =>
+                      `<li><strong>${escapeHtml(span.name)}</strong> +${Number(span.atMs) || 0} ms${
+                        span.detail ? ` · ${escapeHtml(JSON.stringify(span.detail))}` : ""
+                      }</li>`
+                  )
+                  .join("")}
+              </ol>
+            </div>
+          </details>`;
+      })
+      .join("");
+  }
+
   function setLoading(isLoading) {
     byId("loading").hidden = !isLoading;
     byId("submitSearch").disabled = isLoading;
@@ -96,6 +167,7 @@
     byId("results").hidden = true;
     byId("resultsEmpty").hidden = false;
     byId("resultGrid").innerHTML = "";
+    renderMeta(null);
     showInlineError("");
   }
 
@@ -156,7 +228,9 @@
     getPreferences,
     notify,
     renderBrands,
+    renderMeta,
     renderProducts,
+    renderTraces,
     renderUrls,
     resetResults,
     setLoading,

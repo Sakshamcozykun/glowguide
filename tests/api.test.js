@@ -2,71 +2,28 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 require("../assets/js/config.js");
+require("../assets/js/catalog.js");
+require("../assets/js/retrieval.js");
+require("../assets/js/prompts.js");
 const api = require("../assets/js/api.js");
+const retrieval = require("../assets/js/retrieval.js");
 
-test("buildPrompt includes all user preferences", () => {
-  const prompt = api.buildPrompt({
-    skinType: "dry",
-    concern: "dullness",
-    category: "skincare",
-    budget: "500-1000",
-    query: "vitamin C serum",
-    urls: ["https://www.nykaa.com/product/123"],
-  });
+function geminiResponse(text) {
+  return {
+    ok: true,
+    json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }),
+  };
+}
 
-  assert.match(prompt, /dry skin/);
-  assert.match(prompt, /dullness and uneven tone/);
-  assert.match(prompt, /between ₹500 and ₹1,000/);
-  assert.match(prompt, /https:\/\/www\.nykaa\.com\/product\/123/);
-  assert.match(prompt, /vitamin C serum/);
-  assert.match(prompt, /ONLY a JSON array/);
+test("parseJson handles bare arrays, objects and markdown fences", () => {
+  assert.deepEqual(api.parseJson('[{"id":"a"}]'), [{ id: "a" }]);
+  assert.equal(api.parseJson('```json\n{"selections":[]}\n```').selections.length, 0);
+  assert.throws(() => api.parseJson("no json here"), api.ApiError);
 });
 
-test("extractJson parses a bare JSON array", () => {
-  const products = api.extractJson('[{"name":"Serum","brand":"Plum"}]');
-  assert.equal(products.length, 1);
-  assert.equal(products[0].brand, "Plum");
-});
-
-test("extractJson strips markdown fences and surrounding commentary", () => {
-  const products = api.extractJson(
-    'Here you go:\n```json\n[{"name":"Cleanser","brand":"Minimalist"}]\n```\nHope this helps!'
-  );
-  assert.equal(products[0].name, "Cleanser");
-});
-
-test("extractJson accepts an object with a products array", () => {
-  assert.equal(api.extractJson('{"products":[{"name":"SPF","brand":"Plum"}]}')[0].name, "SPF");
-});
-
-test("extractJson rejects text without an array", () => {
-  assert.throws(() => api.extractJson("I cannot help with that"), api.ApiError);
-});
-
-test("normalizeProducts drops incomplete items and unsafe links", () => {
-  const products = api.normalizeProducts([
-    {
-      name: "Vitamin C Serum",
-      brand: "Plum",
-      price: "₹649 approx.",
-      description: "Brightens dull skin.",
-      link: "javascript:alert(1)",
-      icon: "🍊",
-    },
-    { name: "Unknown", brand: "", price: "₹100" },
-    null,
-  ]);
-
-  assert.equal(products.length, 1);
-  assert.equal(products[0].link, "");
-  assert.equal(products[0].icon, "🍊");
-});
-
-test("normalizeProducts supplies defaults for optional fields", () => {
-  const [product] = api.normalizeProducts([{ name: "Cleanser", brand: "Minimalist" }]);
-  assert.equal(product.price, "Price on store");
-  assert.equal(product.icon, "✦");
-  assert.match(product.description, /Check the store page/);
+test("extractJson keeps supporting legacy array payloads", () => {
+  assert.equal(api.extractJson('[{"name":"Serum"}]')[0].name, "Serum");
+  assert.equal(api.extractJson('{"products":[{"name":"Cleanser"}]}')[0].name, "Cleanser");
 });
 
 test("isHttpUrl allows only http and https URLs", () => {
@@ -74,4 +31,128 @@ test("isHttpUrl allows only http and https URLs", () => {
   assert.equal(api.isHttpUrl("http://example.com"), true);
   assert.equal(api.isHttpUrl("javascript:alert(1)"), false);
   assert.equal(api.isHttpUrl(""), false);
+});
+
+test("generateRecommendations grounds products in the catalogue", async () => {
+  const originalFetch = globalThis.fetch;
+  const valid = JSON.stringify({
+    selections: [
+      {
+        id: "minimalist-niacinamide-10",
+        why: "Ten percent niacinamide with zinc targets oil and blemishes for this profile.",
+      },
+      {
+        id: "plum-green-tea-moisturizer",
+        why: "A lightweight green-tea gel hydrates oily skin without a heavy finish.",
+      },
+    ],
+    summary: "Two focused options for oily, breakout-prone skin.",
+  });
+
+  globalThis.fetch = async () => geminiResponse(valid);
+
+  try {
+    const preferences = {
+      skinType: "oily",
+      concern: "acne",
+      category: "skincare",
+      budget: "500-1000",
+      query: "serum for acne",
+      urls: [],
+    };
+    const candidates = retrieval.retrieveCandidates(preferences);
+    const result = await api.generateRecommendations({
+      preferences,
+      candidates,
+      apiKey: "test-key",
+      traceId: "abc12345",
+    });
+
+    assert.equal(result.products.length, 2);
+    assert.equal(result.products[0].name, "Niacinamide 10% Face Serum");
+    assert.equal(result.products[0].price, "₹549 approx.");
+    assert.match(result.products[0].link, /beminimalist\.co/);
+    assert.equal(result.meta.attempts, 1);
+    assert.equal(result.meta.traceId, "abc12345");
+    assert.equal(result.meta.promptVersion, "rag-v2-2026-11-29");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("generateRecommendations repairs an invalid first response", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  const prompts = [];
+
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    prompts.push(JSON.parse(options.body).contents[0].parts[0].text);
+
+    const text =
+      calls === 1
+        ? JSON.stringify({
+            selections: [{ id: "invented-product", why: "This product does not exist anywhere." }],
+            summary: "An invalid first attempt.",
+          })
+        : JSON.stringify({
+            selections: [
+              {
+                id: "minimalist-spf-50",
+                why: "Broad-spectrum SPF 50 protects against pigmentation and ageing.",
+              },
+              {
+                id: "mamaearth-vitamin-c-sunscreen",
+                why: "A light gel sunscreen with vitamin C for daily pigmentation care.",
+              },
+            ],
+            summary: "Two sunscreens chosen from the retrieved catalogue.",
+          });
+
+    return geminiResponse(text);
+  };
+
+  try {
+    const preferences = {
+      skinType: "any",
+      concern: "pigmentation",
+      category: "skincare",
+      budget: "any",
+      query: "sunscreen for pigmentation",
+      urls: [],
+    };
+    const candidates = retrieval.retrieveCandidates(preferences);
+    const result = await api.generateRecommendations({
+      preferences,
+      candidates,
+      apiKey: "test-key",
+    });
+
+    assert.equal(calls, 2);
+    assert.match(prompts[1], /VIOLATIONS/);
+    assert.match(prompts[1], /invented-product|outside the candidate set/);
+    assert.equal(result.meta.attempts, 2);
+    assert.equal(result.products.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("generateRecommendations fails clearly when validation never succeeds", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    geminiResponse('{"selections":[{"id":"invented","why":"Definitely too short"}],"summary":"x"}');
+
+  try {
+    await assert.rejects(
+      api.generateRecommendations({
+        preferences: { query: "serum", urls: [] },
+        candidates: retrieval.retrieveCandidates({ query: "serum" }),
+        apiKey: "test-key",
+      }),
+      /Structured output failed after 2 attempt/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

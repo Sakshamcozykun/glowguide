@@ -820,6 +820,134 @@ p {
   }
 }
 
+/* Grounding metadata and trace badges */
+.result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 1rem 0 0.25rem;
+}
+
+.meta-badge,
+.signal {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-muted);
+  background: var(--surface-alt);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.meta-badge:first-child {
+  color: var(--rose-dark);
+  border-color: #f3d6de;
+  background: var(--rose-soft);
+}
+
+.product-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rank-badge {
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.product-highlights {
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.signal-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.signal {
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+
+/* Diagnostics */
+.diagnostics-dialog {
+  width: min(620px, calc(100% - 2rem));
+}
+
+.trace-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.empty-trace {
+  padding: 1rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  text-align: center;
+}
+
+.trace-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--cream);
+}
+
+.trace-item summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  cursor: pointer;
+  flex-wrap: wrap;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+}
+
+.trace-item summary code {
+  color: var(--plum);
+  font-size: 0.75rem;
+}
+
+.trace-status {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.trace-status--ok {
+  color: var(--success);
+  background: rgba(63, 125, 98, 0.1);
+}
+
+.trace-status--error {
+  color: var(--danger);
+  background: rgba(178, 59, 72, 0.1);
+}
+
+.trace-body {
+  padding: 0 0.85rem 0.85rem;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.trace-spans {
+  padding-left: 1.2rem;
+  margin: 0.4rem 0 0;
+}
+
 @media (max-width: 700px) {
   .hero {
     padding: 3.5rem 0 2.5rem;

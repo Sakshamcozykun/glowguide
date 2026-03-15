@@ -1,0 +1,11 @@
+{
+  "name": "glowguide",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Grounded, browser-only AI beauty product advisor with retrieval, structured outputs and offline evaluation.",
+  "scripts": {
+    "test": "node --test",
+    "eval": "node eval/evaluate.js"
+  },
+  "license": "MIT"
+}

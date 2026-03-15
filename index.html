@@ -20,7 +20,11 @@
     <link rel="stylesheet" href="assets/css/styles.css" />
 
     <script src="assets/js/config.js" defer></script>
+    <script src="assets/js/catalog.js" defer></script>
+    <script src="assets/js/retrieval.js" defer></script>
+    <script src="assets/js/prompts.js" defer></script>
     <script src="assets/js/api.js" defer></script>
+    <script src="assets/js/telemetry.js" defer></script>
     <script src="assets/js/ui.js" defer></script>
     <script src="assets/js/app.js" defer></script>
   </head>
@@ -38,6 +42,9 @@
             <span class="key-dot" aria-hidden="true"></span>
             <span id="keyStatusText">API key not set</span>
           </span>
+          <button id="openDiagnostics" class="btn btn--ghost btn--small" type="button">
+            Diagnostics
+          </button>
           <button id="openSettings" class="btn btn--ghost btn--small" type="button">
             API settings
           </button>
@@ -141,6 +148,8 @@
                   <option value="pigmentation">Pigmentation &amp; dark spots</option>
                   <option value="dryness">Dryness &amp; dehydration</option>
                   <option value="dullness">Dullness &amp; uneven tone</option>
+                  <option value="hairfall">Hair fall &amp; weak roots</option>
+                  <option value="frizz">Frizz &amp; flyaways</option>
                 </select>
               </div>
 
@@ -171,6 +180,7 @@
                   id="query"
                   name="query"
                   rows="3"
+                  maxlength="400"
                   placeholder="e.g. a gentle vitamin C serum for dull skin under ₹1,000"
                   required
                 ></textarea>
@@ -227,9 +237,10 @@
               <span id="resultCount" class="result-count"></span>
             </div>
             <p class="disclaimer">
-              AI-generated suggestions. Prices and availability change — verify details on the
-              store page before buying.
+              Every product comes from the local catalogue; the AI only chooses and explains.
+              Prices are approximate — verify details on the store page.
             </p>
+            <div id="resultMeta" class="result-meta" aria-live="polite" hidden></div>
             <div id="resultGrid" class="product-grid" aria-live="polite"></div>
           </section>
 
@@ -280,26 +291,35 @@
             <ol class="steps-grid">
               <li>
                 <span class="step-number">01</span>
-                <h3>Share your preferences</h3>
-                <p>Skin type, concern, category, budget and a plain-language request.</p>
+                <h3>Retrieve candidates</h3>
+                <p>
+                  A local catalogue of 24 products is scored by filters and query terms — no
+                  network call, deterministic and explainable.
+                </p>
               </li>
               <li>
                 <span class="step-number">02</span>
-                <h3>Add context (optional)</h3>
-                <p>Link products you are already considering so the model has a reference.</p>
+                <h3>Ground the prompt</h3>
+                <p>
+                  Gemini receives only those candidate IDs and may select from them. Prices,
+                  names and links come from the catalogue, never from the model.
+                </p>
               </li>
               <li>
                 <span class="step-number">03</span>
-                <h3>Ask Gemini</h3>
+                <h3>Validate &amp; repair</h3>
                 <p>
-                  Your browser calls the Gemini API directly with a structured prompt that asks
-                  for a JSON response.
+                  Structured output is checked against a schema. If it fails, one repair attempt
+                  is sent with the exact validation errors.
                 </p>
               </li>
               <li>
                 <span class="step-number">04</span>
-                <h3>Review your shortlist</h3>
-                <p>Products are rendered as cards with prices, reasoning and store links.</p>
+                <h3>Trace the run</h3>
+                <p>
+                  Latency, attempts, candidate count and selected IDs are recorded locally in
+                  Diagnostics — with keys and personal data redacted.
+                </p>
               </li>
             </ol>
             <div class="about-cta">
@@ -359,6 +379,23 @@
           <button id="clearKey" class="btn btn--ghost" type="button">Remove key</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="diagnosticsDialog" class="settings-dialog diagnostics-dialog" aria-labelledby="diagnosticsTitle">
+      <div class="settings-form">
+        <div class="settings-heading">
+          <h2 id="diagnosticsTitle">Run diagnostics</h2>
+          <button id="closeDiagnostics" class="icon-button" type="button" aria-label="Close diagnostics">×</button>
+        </div>
+        <p>
+          Local-only traces from recent runs: prompt version, retrieval count, attempts, latency
+          and selected catalogue IDs. Keys and personal data are redacted.
+        </p>
+        <div id="traceList" class="trace-list"></div>
+        <div class="settings-actions">
+          <button id="clearTraces" class="btn btn--ghost btn--small" type="button">Clear traces</button>
+        </div>
+      </div>
     </dialog>
 
     <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>

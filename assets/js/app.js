@@ -1,9 +1,9 @@
-/** Application controller: wires DOM events to the API and rendering layers. */
+/** Application controller: event wiring, state, retrieval orchestration and tracing. */
 (function () {
   "use strict";
 
   const GlowGuide = globalThis.GlowGuide;
-  const { api, config, ui } = GlowGuide;
+  const { api, config, retrieval, telemetry, ui } = GlowGuide;
   const byId = ui.byId;
 
   const state = {
@@ -38,11 +38,8 @@
     }
   }
 
-  function openSettings() {
-    byId("apiKeyInput").value = readKey();
-    byId("keyHint").textContent = "";
-
-    const dialog = byId("settingsDialog");
+  function openDialog(id) {
+    const dialog = byId(id);
     if (typeof dialog.showModal === "function") {
       dialog.showModal();
     } else {
@@ -50,13 +47,24 @@
     }
   }
 
-  function closeSettings() {
-    const dialog = byId("settingsDialog");
+  function closeDialog(id) {
+    const dialog = byId(id);
     if (typeof dialog.close === "function") {
       dialog.close();
     } else {
       dialog.removeAttribute("open");
     }
+  }
+
+  function openSettings() {
+    byId("apiKeyInput").value = readKey();
+    byId("keyHint").textContent = "";
+    openDialog("settingsDialog");
+  }
+
+  function openDiagnostics() {
+    ui.renderTraces(telemetry.list());
+    openDialog("diagnosticsDialog");
   }
 
   function focusDiscover() {
@@ -65,12 +73,27 @@
     byId("query").focus({ preventScroll: true });
   }
 
+  /** Guardrails for user-supplied reference links: public http(s) only. */
+  function isSafeReferenceUrl(value) {
+    if (!api.isHttpUrl(value) || value.length > 500) return false;
+    try {
+      const host = new URL(value).hostname.toLowerCase();
+      if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
+      if (host.endsWith(".local") || host.endsWith(".internal")) return false;
+      if (/^(10|192\.168)\./.test(host)) return false;
+      if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function addUrl() {
     const input = byId("urlInput");
     const url = input.value.trim();
 
-    if (!api.isHttpUrl(url)) {
-      ui.notify("Enter a valid http(s) product link.", "error");
+    if (!isSafeReferenceUrl(url)) {
+      ui.notify("Enter a valid public http(s) product link.", "error");
       return;
     }
     if (state.urls.includes(url)) {
@@ -101,13 +124,17 @@
 
   async function findProducts(event) {
     event.preventDefault();
-    const query = byId("query").value.trim();
-    const errorText = byId("queryError");
 
-    errorText.hidden = Boolean(query);
+    const query = byId("query").value.trim();
+    byId("queryError").hidden = Boolean(query);
+
     if (!query) {
       ui.notify("Tell us what you are looking for first.", "error");
       byId("query").focus();
+      return;
+    }
+    if (query.length > config.maxQueryLength) {
+      ui.notify(`Keep your request under ${config.maxQueryLength} characters.`, "error");
       return;
     }
 
@@ -125,8 +152,9 @@
     state.timeoutId = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 30000);
+    }, config.generation.timeoutMs);
 
+    const trace = telemetry.start("recommendation");
     const preferences = ui.getPreferences();
     preferences.urls = [...state.urls];
 
@@ -135,14 +163,38 @@
     ui.setLoading(true);
     byId("loading").scrollIntoView({ behavior: "smooth", block: "center" });
 
+    let meta = {};
+
     try {
-      const products = await api.generateRecommendations(preferences, apiKey, {
-        signal: controller.signal,
+      const candidates = retrieval.retrieveCandidates(preferences);
+      telemetry.span(trace, "retrieval", {
+        count: candidates.length,
+        ids: candidates.map((candidate) => candidate.product.id).join(", "),
       });
-      ui.renderProducts(products);
+
+      const result = await api.generateRecommendations({
+        preferences,
+        candidates,
+        apiKey,
+        signal: controller.signal,
+        traceId: trace.traceId,
+      });
+
+      meta = result.meta;
+      telemetry.span(trace, "generation", {
+        attempts: result.meta.attempts,
+        selected: result.meta.selectedIds.join(", "),
+      });
+
+      ui.renderProducts(result.products);
+      ui.renderMeta(result.meta);
+      telemetry.finish(trace, { status: "ok", ...result.meta });
+
       ui.notify(
-        products.length ? `Found ${products.length} products for you.` : "No matches this time.",
-        products.length ? "success" : "warning"
+        result.products.length
+          ? `Found ${result.products.length} grounded products.`
+          : "No matches this time.",
+        result.products.length ? "success" : "warning"
       );
     } catch (error) {
       if (error && error.name === "AbortError" && !timedOut) return;
@@ -153,6 +205,13 @@
           : timedOut
             ? "The request took too long. Please try again."
             : "Something went wrong. Please try again.";
+
+      telemetry.span(trace, "error", { type: error && error.name, message });
+      telemetry.finish(trace, {
+        status: "error",
+        errorType: error && error.name,
+        ...meta,
+      });
 
       ui.showInlineError(message);
       ui.notify(message, "error");
@@ -193,15 +252,14 @@
   }
 
   function initSettings() {
-    const dialog = byId("settingsDialog");
     const keyInput = byId("apiKeyInput");
     const toggle = byId("toggleKeyVisibility");
 
     byId("openSettings").addEventListener("click", openSettings);
-    byId("closeSettings").addEventListener("click", closeSettings);
+    byId("closeSettings").addEventListener("click", () => closeDialog("settingsDialog"));
 
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) closeSettings();
+    byId("settingsDialog").addEventListener("click", (event) => {
+      if (event.target === byId("settingsDialog")) closeDialog("settingsDialog");
     });
 
     toggle.addEventListener("click", () => {
@@ -225,7 +283,7 @@
       }
 
       ui.updateKeyStatus(true);
-      closeSettings();
+      closeDialog("settingsDialog");
       ui.notify("API key saved in this browser.", "success");
     });
 
@@ -238,6 +296,19 @@
     });
   }
 
+  function initDiagnostics() {
+    byId("openDiagnostics").addEventListener("click", openDiagnostics);
+    byId("closeDiagnostics").addEventListener("click", () => closeDialog("diagnosticsDialog"));
+    byId("diagnosticsDialog").addEventListener("click", (event) => {
+      if (event.target === byId("diagnosticsDialog")) closeDialog("diagnosticsDialog");
+    });
+    byId("clearTraces").addEventListener("click", () => {
+      telemetry.clear();
+      ui.renderTraces([]);
+      ui.notify("Local traces cleared.", "info");
+    });
+  }
+
   function init() {
     ui.renderBrands();
     ui.renderUrls(state.urls);
@@ -247,6 +318,7 @@
 
     initTabs();
     initSettings();
+    initDiagnostics();
 
     byId("addUrl").addEventListener("click", addUrl);
     byId("urlInput").addEventListener("keydown", (event) => {

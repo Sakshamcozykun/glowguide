@@ -1,7 +1,7 @@
 /**
  * Static configuration for GlowGuide.
- * Exposed on globalThis so the same files can be used in the browser and in
- * Node-based tests without a bundler.
+ * Exposed on globalThis so the same files run in the browser, in Node tests
+ * and in the offline evaluation harness without a bundler.
  */
 (function (root) {
   "use strict";
@@ -13,9 +13,24 @@
     apiEndpoint:
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
     maxReferenceUrls: 5,
+    maxQueryLength: 400,
+
+    retrieval: Object.freeze({
+      candidateLimit: 8,
+    }),
+
+    generation: Object.freeze({
+      minSelections: 2,
+      maxSelections: 4,
+      maxAttempts: 2,
+      timeoutMs: 30000,
+    }),
+
     storageKeys: Object.freeze({
       apiKey: "glowguide.geminiApiKey",
+      traces: "glowguide.traces",
     }),
+
     brands: Object.freeze([
       {
         name: "Nykaa",

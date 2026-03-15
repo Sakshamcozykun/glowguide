@@ -1,40 +1,40 @@
 # GlowGuide
 
-**An AI beauty product finder that matches skincare, makeup and hair care to your profile.**
+**A grounded, browser-only AI beauty advisor — and a compact portfolio project for AI engineering roles.**
 
-![Static site](https://img.shields.io/badge/stack-vanilla%20HTML%2FCSS%2FJS-orange?style=flat-square)
-![Gemini API](https://img.shields.io/badge/powered%20by-Gemini%202.0%20Flash-4285F4?style=flat-square)
+![Vanilla HTML/CSS/JS](https://img.shields.io/badge/stack-vanilla%20HTML%2FCSS%2FJS-orange?style=flat-square)
+![Gemini 2.0 Flash](https://img.shields.io/badge/model-Gemini%202.0%20Flash-4285F4?style=flat-square)
+![RAG](https://img.shields.io/badge/pattern-grounded%20RAG-7B5EA7?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-19%20passing-green?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
-GlowGuide is a small, dependency-free web app that turns a plain-language request ("a gentle
-vitamin C serum for dull skin under ₹1,000") into a short, reasoned shortlist of beauty products
-available in India. It runs entirely in the browser: there is no backend, no account and no
-database.
+GlowGuide turns a plain-language request ("a hydrating serum for dry skin under ₹500") into a
+short, explainable shortlist of Indian beauty products. The LLM does **not** invent products,
+prices or links: it selects from a locally retrieved candidate set and writes a rationale. The
+result is a small but complete example of retrieval-augmented generation, structured output
+validation, offline evaluation and local observability — with no backend and no build step.
 
 ---
 
-## Features
+## AI engineering highlights
 
-- **Profile-based matching** — skin type, primary concern, product category and budget are
-  included in the recommendation prompt.
-- **Optional reference links** — paste up to five product URLs from Nykaa, Mamaearth or any
-  other retailer to give the model concrete examples.
-- **Structured results** — each suggestion includes a brand, approximate price, a short
-  explanation, an emoji and a link to the store.
-- **Bring your own key** — enter a Google Gemini API key in the in-app settings dialog. It is
-  kept in your browser's local storage and never committed to the repository.
-- **Accessible interface** — keyboard-navigable tabs, labelled controls, live regions for
-  results and notifications, and reduced-motion support.
-- **Zero build step** — plain HTML, CSS and JavaScript. No packages, bundler or framework.
+| Skill | How it is demonstrated | Code |
+| --- | --- | --- |
+| Retrieval / grounding | Deterministic TF-IDF-style scorer over a 24-product catalogue with hard filters for skin type, concern, category and budget | [`assets/js/retrieval.js`](assets/js/retrieval.js), [`assets/js/catalog.js`](assets/js/catalog.js) |
+| Prompt engineering | Versioned prompt (`rag-v2-2026-11-29`), explicit grounding rules, untrusted-input delimiters, JSON schema in the prompt | [`assets/js/prompts.js`](assets/js/prompts.js) |
+| Structured outputs | `responseMimeType: application/json`, schema validation, one repair retry with the exact violations | [`assets/js/api.js`](assets/js/api.js), [`assets/js/prompts.js`](assets/js/prompts.js) |
+| Evaluation | Golden fixtures, Recall@8, MRR, groundedness, schema validity, determinism, negative validation case | [`eval/`](eval/), [`eval/report.md`](eval/report.md) |
+| Observability | Local trace records with stage spans, latency, attempt count, prompt version and selected IDs | [`assets/js/telemetry.js`](assets/js/telemetry.js), **Diagnostics** dialog |
+| Safety | Key redaction, URL allowlisting, prompt-injection framing, input caps, request timeout and cancellation | [`docs/safety.md`](docs/safety.md) |
+| Testing | 19 Node tests including a mocked-fetch test that verifies the repair loop | [`tests/`](tests/) |
 
 ## Quick start
 
-### 1. Get an API key
+### 1. Get a Gemini API key
 
-Create a free key in [Google AI Studio](https://aistudio.google.com/apikey). Keep it private —
-it is used to bill requests to your Google account.
+Create a free key in [Google AI Studio](https://aistudio.google.com/apikey).
 
-### 2. Run the app
+### 2. Run locally
 
 ```bash
 git clone https://github.com/Sakshamcozykun/glowguide.git
@@ -42,104 +42,133 @@ cd glowguide
 python3 -m http.server 8000
 ```
 
-Open <http://localhost:8000>, click **API settings**, paste your key and press **Save key**.
+Open <http://localhost:8000>, click **API settings**, save your key, then use the form.
+`index.html` also works when opened directly; a local server is recommended.
 
-You can also open `index.html` directly in a browser; a local server is recommended so the page
-is served over `http://` and browser storage behaves predictably.
+### 3. Verify the pipeline
 
-### 3. Find products
-
-Describe what you need, adjust the filters, optionally add product links, then click
-**Find my products**. Results appear below the form with a reminder to verify price and
-availability on the store page.
-
-## How it works
-
-```
-Browser form ──▶ assets/js/app.js ──▶ assets/js/api.js ──▶ Gemini API
-                      │                     │
-                      ▼                     ▼
-             assets/js/ui.js  ◀──── JSON array of products
-                      │
-                      ▼
-              Rendered product cards
+```bash
+npm test        # 19 unit tests, no network or key needed
+npm run eval    # regenerates eval/report.md from 7 golden fixtures
 ```
 
-1. `app.js` collects preferences, validates input and manages request cancellation.
-2. `api.js` builds a structured prompt, calls the Gemini `generateContent` endpoint with the
-   key in the `x-goog-api-key` header, and parses the JSON response.
-3. `ui.js` escapes and renders the returned products, links, tabs and notifications.
-4. `config.js` holds the model, endpoint, storage key and featured brand list.
+## Pipeline
 
-The model is asked to return **only** a JSON array. Responses are still parsed defensively:
-Markdown fences are stripped, invalid links are dropped, and missing fields fall back to safe
-defaults.
+```
+Form input
+   │
+   ├──▶ retrieval.js ── scores 24 catalogue products ──▶ top 8 candidates
+   │                                                        │
+   │                                                        ▼
+   └──▶ prompts.js ── versioned grounded prompt ──▶ Gemini 2.0 Flash
+                                                        │
+                                    JSON { selections: [{id, why}], summary }
+                                                        │
+                                                        ▼
+                              validateSelection ──fail──▶ repair prompt (1 retry)
+                                                        │ pass
+                                                        ▼
+                              catalogue lookup ──▶ product cards + meta badges
+                                                        │
+                                                        ▼
+                                          telemetry (local, redacted traces)
+```
+
+The model only returns candidate **IDs** and a rationale. Names, prices, images/emojis and store
+links are read from the catalogue, so hallucinated product facts cannot reach the UI.
+
+## Offline evaluation results
+
+From [`eval/report.md`](eval/report.md) — 7 fixtures, 24 products, no network:
+
+| Metric | Result |
+| --- | --- |
+| Recall@8 | 1.000 |
+| Mean reciprocal rank | 0.929 |
+| Groundedness rate | 1.000 |
+| Schema validity rate | 1.000 |
+| Determinism rate | 1.000 |
+| Negative validation (invented ID rejected) | PASS |
+
+These are deliberately small, transparent benchmarks. They measure the deterministic parts of
+the pipeline; live model quality still needs human review, which is why the UI shows a price
+disclaimer and every retrieval signal behind a recommendation.
 
 ## Project structure
 
 ```
 glowguide/
-├── index.html                 # Semantic markup and page structure
+├── index.html                  # Semantic UI, tabs, settings + diagnostics dialogs
 ├── assets/
-│   ├── css/styles.css         # Design tokens, layout and responsive styles
+│   ├── css/styles.css          # Design tokens, responsive layout, a11y states
 │   └── js/
-│       ├── config.js          # Model, endpoint, storage key, brand data
-│       ├── api.js             # Prompt building, Gemini request, JSON parsing
-│       ├── ui.js              # DOM rendering and notification helpers
-│       └── app.js             # Event wiring and application state
-├── docs/architecture.md       # Design notes and trade-offs
-├── tests/api.test.js          # Unit tests for prompt/response handling
-├── .gitignore
+│       ├── config.js           # Model, endpoint, limits, storage keys, brands
+│       ├── catalog.js          # Curated 24-product catalogue (source of truth)
+│       ├── retrieval.js        # Deterministic candidate scoring
+│       ├── prompts.js          # Versioned prompts, schema, validation, repair prompt
+│       ├── api.js              # Gemini client, parse, validate, retry, catalogue lookup
+│       ├── telemetry.js        # Redacted local traces
+│       ├── ui.js               # Escaped rendering helpers
+│       └── app.js              # Controller, guardrails, orchestration
+├── eval/
+│   ├── fixtures.json           # Golden queries with expected product IDs
+│   ├── evaluate.js             # Offline metric runner
+│   └── report.md               # Committed evaluation report
+├── tests/                      # 19 Node tests across retrieval, prompts, api, telemetry
+├── docs/
+│   ├── architecture.md         # Design notes and trade-offs
+│   ├── safety.md               # Guardrails and failure modes
+│   └── resume-highlights.md    # Resume bullets, pitch and interview talking points
+├── package.json                # npm test / npm run eval (zero dependencies)
 ├── CONTRIBUTING.md
-├── LICENSE
-└── SECURITY.md
+├── SECURITY.md
+└── LICENSE
 ```
 
 ## Configuration
 
-Edit `assets/js/config.js` to change:
+`assets/js/config.js` controls the model, endpoint, retrieval limit, selection bounds, retry
+count, timeout, storage keys and featured brands. `assets/js/catalog.js` is the product source
+of truth: add a product there and it becomes retrievable and selectable without any other change.
+All prices are approximate and illustrative.
 
-| Setting | Purpose |
-| --- | --- |
-| `model` / `apiEndpoint` | Switch to another Gemini model or endpoint version. |
-| `maxReferenceUrls` | Maximum number of product links accepted per request. |
-| `storageKeys.apiKey` | Local storage entry used for the API key. |
-| `brands` | Cards shown on the "Featured brands" tab. |
+## Design decisions
 
-No environment variables or build configuration are required.
-
-## Tests
-
-The API helpers are plain JavaScript and are tested with Node's built-in test runner:
-
-```bash
-node --test
-```
-
-The suite covers prompt construction, JSON extraction (including fenced responses), product
-normalisation and URL validation. Network calls are not made in tests.
+- **Why lexical retrieval instead of embeddings?** At 24 products, a deterministic scorer is
+  fast, explainable, offline-testable and good enough. It also makes the whole pipeline runnable
+  from `file://` with zero dependencies. The trade-off is weaker synonym handling, documented in
+  the eval report.
+- **Why no backend?** The original app was static. Keeping it static means the user's key stays
+  in their browser and hosting is just static files. A production deployment with a shared key
+  would need a rate-limited server proxy — see [`SECURITY.md`](SECURITY.md).
+- **Why validate twice (parse + schema)?** Models can wrap JSON in Markdown, invent IDs or ignore
+  cardinality rules. A repair retry with the exact violations recovers most format errors
+  without exposing bad data to the UI.
 
 ## Privacy and security
 
-- The API key is stored in your browser's `localStorage` and sent directly to Google in a
-  request header. It is not sent to any server controlled by this project.
-- Anyone with access to your browser profile can read the key. Use **Remove key** in API
-  settings when you are done, and restrict the key in Google AI Studio.
-- This is a client-side demo. Do not publish it on a public domain with a shared key — use a
-  server-side proxy with a restricted key for that. See [SECURITY.md](SECURITY.md).
+The key lives in `localStorage`, is sent only to Google in the `x-goog-api-key` header, and is
+never written to traces (redaction is tested). Reference URLs are restricted to public http(s)
+hosts, user text is delimited as untrusted data, requests time out after 30 seconds, and a new
+submission cancels the previous one. Full details: [`docs/safety.md`](docs/safety.md).
+
+## Using this project for job applications
+
+See [`docs/resume-highlights.md`](docs/resume-highlights.md) for a 30-second pitch, resume bullets,
+concrete metrics to quote, and likely interview questions with suggested answers.
 
 ## Roadmap
 
-- [ ] Save recent searches in local storage
-- [ ] Allow users to exclude brands or ingredients
-- [ ] Add a compare view for shortlisted products
-- [ ] Optional server-side proxy for deployment with a shared key
+- [ ] Embedding-based retrieval with a small local vector index
+- [ ] Human-labelled evaluation set for rationale quality
+- [ ] Ingredient exclusion and brand blocking filters
+- [ ] Optional server-side proxy for shared-key deployments
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and coding
-conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Tests are required for changes to retrieval, prompts or
+API handling: `npm test && npm run eval`.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+MIT — see [LICENSE](LICENSE).
